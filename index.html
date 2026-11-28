@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Phép vẽ dòng thời gian</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;600;700&family=Big+Shoulders+Display:wght@900&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#070616;--surface:#17143acc;--line:#4a4496;--text:#f1eefc;--muted:#b9b3e0;--accent:#ffc53d;--danger:#ff4d5e;--safe:#2fd4c2;
+  --display:"Big Shoulders Display","Arial Narrow",Impact,sans-serif;--body:"Be Vietnam Pro",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--text);font-family:var(--body);font-size:14px;line-height:1.5;overflow:hidden}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+video{position:fixed;width:1px;height:1px;opacity:0;pointer-events:none}
+.hud{position:fixed;left:0;right:0;top:0;display:flex;gap:8px;align-items:center;padding:12px 14px;pointer-events:none;flex-wrap:wrap}
+.hud h1{font-family:var(--display);font-size:22px;margin:0 auto 0 0;text-transform:uppercase;letter-spacing:.5px;text-shadow:0 2px 12px #000}
+.pill{background:var(--surface);border:1px solid var(--line);border-radius:999px;padding:6px 12px;font-weight:600;font-size:13px;backdrop-filter:blur(8px)}
+.pill.draw{border-color:var(--accent);color:var(--accent)}
+.pill.magic{border-color:var(--safe);color:var(--safe)}
+button{font:inherit;color:var(--text);background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:8px 14px;font-weight:600;cursor:pointer;pointer-events:auto;backdrop-filter:blur(8px)}
+button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+#log{position:fixed;left:14px;right:14px;bottom:14px;text-align:center;font-weight:600;text-shadow:0 2px 10px #000;pointer-events:none;min-height:22px}
+#log.alert{color:var(--danger)}#log.ok{color:var(--safe)}
+.intro{position:fixed;inset:0;display:grid;place-items:center;padding:20px;background:radial-gradient(700px 500px at 50% 20%,#2a1670,#070616 70%);overflow:auto}
+.intro[hidden]{display:none}
+.card{max-width:560px;display:flex;flex-direction:column;gap:14px}
+.card h2{font-family:var(--display);font-size:clamp(40px,10vw,64px);line-height:.95;margin:0;text-transform:uppercase}
+.card h2 span{color:var(--accent)}
+.card p{margin:0;color:var(--muted)}
+.gest{display:grid;gap:8px;margin:0;padding:0;list-style:none}
+.gest li{background:#17143a;border:1px solid var(--line);border-left:3px solid var(--k);border-radius:10px;padding:10px 12px}
+.gest b{color:var(--k);display:block}
+.row{display:flex;gap:10px;flex-wrap:wrap}
+.go{background:var(--accent);color:#1b1400;border-color:var(--accent);padding:12px 20px;font-size:16px}
+#err{color:var(--danger);font-weight:600;min-height:20px}
+</style>
+</head>
+<body>
+<video id="vid" playsinline muted></video>
+<canvas id="cv" aria-label="Khung phép thuật: hình camera của bạn và các dòng thời gian"></canvas>
+<div class="hud">
+  <h1>Phép vẽ dòng thời gian</h1>
+  <span class="pill" id="state">Chưa thấy bàn tay</span>
+  <button id="reset">Làm lại</button>
+</div>
+<div id="log" role="status" aria-live="polite"></div>
+
+<div class="intro" id="intro">
+  <div class="card">
+    <h2>Phép vẽ <span>dòng thời gian</span></h2>
+    <p>Camera sẽ soi bạn như một tấm gương. Bốn dòng thời gian đã chảy sẵn trên màn hình. Dùng bàn tay để vẽ thêm, gây nhiễu, và xử lý các vụ incursion khi hai dòng cắt nhau.</p>
+    <ul class="gest">
+      <li style="--k:#ffc53d"><b>Chụm ngón cái và ngón trỏ: vẽ</b>Giữ chụm và di tay để kéo ra một dòng thời gian mới. Nhả hai ngón để kết thúc nét.</li>
+      <li style="--k:#2fd4c2"><b>Xòe cả năm ngón: vòng phép gây nhiễu</b>Một vòng phép hiện trên lòng bàn tay, các dòng ở gần sẽ rung và nhiễu. Giữ vòng phép trên lõi incursion hơn một giây để niêm phong nó.</li>
+      <li style="--k:#ff6fc4"><b>Đang xòe thì nắm chặt lại: phóng sóng nhiễu</b>Một làn sóng lan ra toàn màn hình, làm mọi dòng thời gian gợn theo.</li>
+    </ul>
+    <div class="row"><button class="go" id="start">Bật camera và bắt đầu</button><button id="nocam">Thử bằng chuột hoặc ngón tay</button></div>
+    <div id="err" role="alert"></div>
+    <p style="font-size:12.5px">Hình ảnh camera chỉ được xử lý ngay trên máy của bạn, không gửi đi đâu. Trang cần mạng để tải bộ nhận diện bàn tay MediaPipe trong lần mở đầu.</p>
+  </div>
+</div>
+
+<script>
+const cv=document.getElementById('cv'),cx=cv.getContext('2d'),vid=document.getElementById('vid'),$=id=>document.getElementById(id);
+const calm=matchMedia('(prefers-reduced-motion:reduce)').matches;
+const PAL=['#7fd1f5','#c98bff','#ff6fc4','#63d471','#ff9f1c','#8f9bff','#ff8a6b'];
+const DUR=7;let W=0,H=0,T=0,last=0,lines=[],incs=[],parts=[],rings=[],waves=[],fields=[],stars=[],flash=0,shake=0,pi=0,mode='idle',landmarker=null,camOn=false,lastVT=-1,hands={},mouse=null;
+
+function log(m,c){const l=$('log');l.textContent=m;l.className=c||''}
+function measure(l){let d=0;l.cum=[0];for(let i=1;i<l.pts.length;i++){d+=Math.hypot(l.pts[i][0]-l.pts[i-1][0],l.pts[i][1]-l.pts[i-1][1]);l.cum.push(d)}l.len=d}
+function chaikin(p,n){for(let k=0;k<n;k++){const o=[p[0]];for(let i=0;i<p.length-1;i++){const a=p[i],b=p[i+1];o.push([a[0]*.75+b[0]*.25,a[1]*.75+b[1]*.25],[a[0]*.25+b[0]*.75,a[1]*.25+b[1]*.75])}o.push(p[p.length-1]);p=o}return p}
+function resample(p,step){const o=[p[0]];let acc=0;for(let i=1;i<p.length;i++){let a=p[i-1],b=p[i],d=Math.hypot(b[0]-a[0],b[1]-a[1]);while(acc+d>=step){const u=(step-acc)/d;a=[a[0]+(b[0]-a[0])*u,a[1]+(b[1]-a[1])*u];o.push(a);d=Math.hypot(b[0]-a[0],b[1]-a[1]);acc=0}acc+=d}o.push(p[p.length-1]);return o}
+function mkLine(pts,name,color){const l={pts,name,color,st:'alive',born:T,ph:Math.random(),e:0,out:pts.map(p=>[p[0],p[1]])};measure(l);return l}
+function at(l,d){const c=l.cum;let lo=0,hi=c.length-1;while(hi-lo>1){const m=(lo+hi)>>1;c[m]<=d?lo=m:hi=m}const s=c[hi]-c[lo]||1,u=(d-c[lo])/s,a=l.out[lo],b=l.out[hi];return [a[0]+(b[0]-a[0])*u,a[1]+(b[1]-a[1])*u]}
+function preset(name,color,y0,amp,f,ph){const p=[];for(let i=0;i<=90;i++){const u=i/90;p.push([W*(-.02+1.04*u),H*(y0+amp*Math.sin(u*f+ph))])}return mkLine(p,name,color)}
+function reset(){lines=[preset('Earth-616','#ffc53d',.5,.045,5.2,.6),preset('Earth-838','#c98bff',.24,.03,4.1,2.1),preset('Earth-828','#4fb8ff',.74,.035,4.6,4),preset('Earth-10005','#ff6fc4',.9,.02,6.3,1)];incs=[];parts=[];rings=[];waves=[];pi=0;log('Bốn dòng thời gian đang chảy yên ổn. Chụm hai ngón tay để vẽ thêm.')}
+function size(){const d=Math.min(2,devicePixelRatio||1),w=innerWidth,h=innerHeight;if(w===W&&h===H)return;const first=!W;W=w;H=h;cv.width=Math.round(w*d);cv.height=Math.round(h*d);stars=[];for(let i=0;i<80;i++)stars.push([Math.random()*W,Math.random()*H,Math.random()*1.2+.3,Math.random()*6]);if(first)reset()}
+
+function segX(a,b,c,d){const r0=b[0]-a[0],r1=b[1]-a[1],s0=d[0]-c[0],s1=d[1]-c[1],den=r0*s1-r1*s0;if(Math.abs(den)<1e-9)return null;const t=((c[0]-a[0])*s1-(c[1]-a[1])*s0)/den,u=((c[0]-a[0])*r1-(c[1]-a[1])*r0)/den;return t>=0&&t<=1&&u>=0&&u<=1?[a[0]+t*r0,a[1]+t*r1]:null}
+function cross(a,b){for(let i=1;i<a.pts.length;i++)for(let j=1;j<b.pts.length;j++){const p=segX(a.pts[i-1],a.pts[i],b.pts[j-1],b.pts[j]);if(p)return p}return null}
+function kill(l,x,y){if(l.st==='dying')return;l.st='dying';l.ox=x;l.oy=y;l.r=0;l.maxR=Math.max(...l.pts.map(p=>Math.hypot(p[0]-x,p[1]-y)))+10;incs.forEach(n=>{if(n.a===l||n.b===l)n.done=true})}
+function addLine(raw){
+  if(raw.length<3)return;const pts=resample(chaikin(raw,2),7);if(pts.length<4)return;
+  const l=mkLine(pts,'Earth-'+(1000+Math.random()*98999|0),PAL[pi++%PAL.length]);lines.push(l);
+  const hits=[];lines.forEach(o=>{if(o!==l&&o.st!=='dying'){const p=cross(l,o);if(p)hits.push([o,p])}});
+  hits.forEach(([o,p])=>{incs.push({a:l,b:o,x:p[0],y:p[1],t0:T,seal:0,done:false});rings.push({x:p[0],y:p[1],r:4,v:170,c:'#ff4d5e',a:1})});
+  if(hits.length){log(`Incursion! ${l.name} va vào ${hits.map(h=>h[0].name).join(' và ')}. Xòe tay trên lõi đỏ để niêm phong.`,'alert');flash=.3}else log(`${l.name} vừa ra đời.`);
+}
+function wave(x,y){waves.push({x,y,r:0,a:1});rings.push({x,y,r:6,v:560,c:'#ff6fc4',a:1},{x,y,r:2,v:380,c:'#fff',a:.9});shake=8;lines.forEach(l=>l.e=1);log('Sóng nhiễu lan qua mọi dòng thời gian.')}
+function spark(x,y,c,n,v){for(let i=0;i<n&&parts.length<900;i++){const a=Math.random()*6.28,s=(v||60)*(.3+Math.random());parts.push({x,y,vx:Math.cos(a)*s,vy:Math.sin(a)*s,a:1,c})}}
+
+/* ---------- bàn tay ---------- */
+let cover={ox:0,oy:0,dw:1,dh:1};
+function mapPt(p){return [W-(cover.ox+p.x*cover.dw),cover.oy+p.y*cover.dh]}
+const D=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
+function readHand(key,lm,dt){
+  const P=lm.map(mapPt),h=hands[key]||(hands[key]={pinch:false,raw:null,pos:null,open:0,openT:-9,cool:0,palm:P[9],spin:Math.random()*6});
+  const palm=D(P[0],P[9])||1,pd=D(P[4],P[8])/palm;
+  const reach=D(P[0],P[8])>D(P[0],P[5])*1.15;
+  if(!h.pinch&&pd<.3&&reach){h.pinch=true;h.raw=[];h.pos=null}else if(h.pinch&&(pd>.48||!reach)){h.pinch=false;if(h.raw){addLine(h.raw);h.raw=null}}
+  const ext=[[8,6],[12,10],[16,14],[20,18]].filter(([t,p])=>D(P[0],P[t])>D(P[0],P[p])*1.18).length,thumb=D(P[4],P[17])>D(P[3],P[17])*1.05;
+  const open=!h.pinch&&ext===4&&thumb&&pd>.6,fist=ext===0&&!h.pinch&&D(P[12],P[0])<palm*1.15;
+  const c=[(P[0][0]+P[5][0]+P[17][0])/3,(P[0][1]+P[5][1]+P[17][1])/3];h.palm=h.palm?[h.palm[0]+(c[0]-h.palm[0])*.4,h.palm[1]+(c[1]-h.palm[1])*.4]:c;h.size=palm;h.P=P;h.seen=T;
+  if(open){h.open=Math.min(1,h.open+dt*5);h.openT=T}else h.open=Math.max(0,h.open-dt*4);
+  h.cool-=dt;if(fist&&T-h.openT<.45&&h.cool<=0){h.cool=.9;h.openT=-9;wave(h.palm[0],h.palm[1])}
+  if(h.pinch){const tip=[(P[4][0]+P[8][0])/2,(P[4][1]+P[8][1])/2];if(!h.pos)h.pos=tip;else{const sp=D(tip,h.pos),k=Math.min(.85,.25+sp/60);h.pos=[h.pos[0]+(tip[0]-h.pos[0])*k,h.pos[1]+(tip[1]-h.pos[1])*k]}
+    const lp=h.raw[h.raw.length-1];if(!lp||D(lp,h.pos)>4){h.raw.push([h.pos[0],h.pos[1]]);if(Math.random()<.6)spark(h.pos[0],h.pos[1],'#ffe9a8',1,40)}}
+  return h.pinch?'draw':h.open>.5?'magic':'idle';
+}
+function detect(dt){
+  if(!landmarker||!camOn||vid.readyState<2||vid.currentTime===lastVT)return;lastVT=vid.currentTime;
+  let res;try{res=landmarker.detectForVideo(vid,performance.now())}catch(e){return}
+  const seen={},ss=[];
+  (res.landmarks||[]).forEach((lm,i)=>{const hd=res.handednesses&&res.handednesses[i]&&res.handednesses[i][0];let key=hd?hd.categoryName:'h'+i;if(seen[key])key+=i;seen[key]=1;ss.push(readHand(key,lm,dt))});
+  Object.keys(hands).forEach(k=>{if(!seen[k]){const h=hands[k];if(h.pinch&&h.raw)addLine(h.raw);delete hands[k]}});
+  setMode(ss.includes('draw')?'draw':ss.includes('magic')?'magic':ss.length?'idle':'none');
+}
+function setMode(m){if(m===mode)return;mode=m;const s=$('state');s.className='pill'+(m==='draw'?' draw':m==='magic'?' magic':'');s.textContent=m==='draw'?'Đang vẽ':m==='magic'?'Vòng phép gây nhiễu':m==='idle'?'Đã thấy bàn tay':'Chưa thấy bàn tay'}
+
+/* ---------- nhiễu ---------- */
+function displace(l){
+  const p=l.pts,o=l.out,e=l.e;let hot=0;
+  for(let i=0;i<p.length;i++){let x=p[i][0],y=p[i][1],dx=0,dy=0;
+    for(const f of fields){const d=Math.hypot(x-f.x,y-f.y);if(d<f.r){const k=(1-d/f.r);const a=k*k*f.s*26;dx+=Math.sin(i*.9+T*17+f.x)*a+Math.sin(i*2.7-T*31)*a*.4;dy+=Math.cos(i*1.3+T*21+f.y)*a+Math.cos(i*3.1+T*27)*a*.4;hot=Math.max(hot,k*f.s)}}
+    for(const w of waves){const d=Math.hypot(x-w.x,y-w.y),b=1-Math.abs(d-w.r)/70;if(b>0&&d>1){const a=b*b*34*w.a;dx+=(x-w.x)/d*a;dy+=(y-w.y)/d*a;hot=Math.max(hot,b*w.a)}}
+    if(e>.01){dx+=Math.sin(i*1.7+T*40+l.ph*9)*e*3;dy+=Math.cos(i*2.3+T*36)*e*3}
+    o[i][0]=x+dx;o[i][1]=y+dy}
+  l.hot=hot;
+}
+function path(o,n,ox,oy,l){cx.beginPath();let pen=false;for(let i=0;i<n;i++){if(l.st==='dying'&&Math.hypot(l.pts[i][0]-l.ox,l.pts[i][1]-l.oy)<l.r){pen=false;continue}pen?cx.lineTo(o[i][0]+ox,o[i][1]+oy):cx.moveTo(o[i][0]+ox,o[i][1]+oy);pen=true}cx.stroke()}
+function strokeLine(l){
+  displace(l);const n=Math.max(2,Math.ceil(l.pts.length*Math.min(1,(T-l.born)*2.5))),g=Math.max(l.hot,l.e*.6);
+  if(g>.05){const s=g*7;cx.lineWidth=2.2;cx.globalAlpha=.7*Math.min(1,g*2);cx.strokeStyle='#ff3b5c';path(l.out,n,-s,0,l);cx.strokeStyle='#39e6ff';path(l.out,n,s,0,l)}
+  cx.strokeStyle=l.color;cx.lineWidth=13;cx.globalAlpha=.16;path(l.out,n,0,0,l);cx.lineWidth=2.8;cx.globalAlpha=.95;path(l.out,n,0,0,l);
+  if(l.st!=='dying'&&l.len>10){cx.fillStyle='#fff';const m=Math.max(1,l.len/120|0);for(let k=0;k<m;k++){const q=at(l,(T*50+l.ph*200+k*l.len/m)%l.len);cx.globalAlpha=.9;cx.beginPath();cx.arc(q[0],q[1],1.9,0,7);cx.fill()}}
+  l.e*=.965;
+}
+function circle(x,y,r,a,spin,col){
+  cx.save();cx.translate(x,y);cx.globalAlpha=a;cx.strokeStyle=col;cx.lineWidth=2;
+  cx.rotate(spin);cx.beginPath();cx.arc(0,0,r,0,7);cx.stroke();cx.beginPath();cx.arc(0,0,r*.86,0,7);cx.globalAlpha=a*.5;cx.stroke();cx.globalAlpha=a;
+  for(let i=0;i<24;i++){const t=i/24*6.283,l=i%3?.04:.1;cx.beginPath();cx.moveTo(Math.cos(t)*r*.86,Math.sin(t)*r*.86);cx.lineTo(Math.cos(t)*r*(.86-l),Math.sin(t)*r*(.86-l));cx.stroke()}
+  cx.rotate(-spin*2.2);for(let k=0;k<2;k++){cx.beginPath();for(let i=0;i<=3;i++){const t=i/3*6.283+k*1.047;i?cx.lineTo(Math.cos(t)*r*.7,Math.sin(t)*r*.7):cx.moveTo(Math.cos(t)*r*.7,Math.sin(t)*r*.7)}cx.stroke()}
+  cx.rotate(spin*3.4);cx.beginPath();cx.arc(0,0,r*.34,0,7);cx.stroke();for(let i=0;i<7;i++){const t=i/7*6.283;cx.beginPath();cx.arc(Math.cos(t)*r*.34,Math.sin(t)*r*.34,r*.045,0,7);cx.stroke()}
+  cx.restore();const g=cx.createRadialGradient(x,y,0,x,y,r*1.5);g.addColorStop(0,'rgba(47,212,194,.35)');g.addColorStop(1,'rgba(47,212,194,0)');cx.globalAlpha=a;cx.fillStyle=g;cx.beginPath();cx.arc(x,y,r*1.5,0,7);cx.fill();
+}
+
+function frame(now){
+  requestAnimationFrame(frame);size();const dt=Math.min(.05,(now-last)/1000||0);last=now;T+=dt;detect(dt);
+  cx.setTransform(cv.width/W,0,0,cv.height/H,0,0);cx.globalCompositeOperation='source-over';cx.globalAlpha=1;
+  if(camOn&&vid.videoWidth){const s=Math.max(W/vid.videoWidth,H/vid.videoHeight);cover.dw=vid.videoWidth*s;cover.dh=vid.videoHeight*s;cover.ox=(W-cover.dw)/2;cover.oy=(H-cover.dh)/2;cx.save();cx.translate(W,0);cx.scale(-1,1);cx.drawImage(vid,cover.ox,cover.oy,cover.dw,cover.dh);cx.restore();cx.fillStyle='rgba(9,7,30,.58)';cx.fillRect(0,0,W,H)}
+  else{const g=cx.createLinearGradient(0,0,0,H);g.addColorStop(0,'#1c0f45');g.addColorStop(.6,'#0b0920');g.addColorStop(1,'#070616');cx.fillStyle=g;cx.fillRect(0,0,W,H)}
+  const vg=cx.createRadialGradient(W/2,H/2,Math.min(W,H)*.3,W/2,H/2,Math.max(W,H)*.75);vg.addColorStop(0,'rgba(7,6,22,0)');vg.addColorStop(1,'rgba(7,6,22,.75)');cx.fillStyle=vg;cx.fillRect(0,0,W,H);
+  if(shake>0&&!calm){cx.translate((Math.random()-.5)*shake,(Math.random()-.5)*shake);shake=Math.max(0,shake-dt*24)}
+  cx.fillStyle='#fff';stars.forEach(s=>{cx.globalAlpha=.25+.25*Math.sin(T*1.6+s[3]);cx.beginPath();cx.arc(s[0],s[1],s[2],0,7);cx.fill()});
+  cx.globalCompositeOperation='lighter';cx.lineCap='round';cx.lineJoin='round';
+
+  // nguồn nhiễu từ các bàn tay đang xòe
+  fields=[];Object.values(hands).forEach(h=>{if(h.open>.05)fields.push({x:h.palm[0],y:h.palm[1],r:Math.max(150,h.size*2.6),s:h.open})});
+  if(mouse&&mouse.magic)fields.push({x:mouse.x,y:mouse.y,r:170,s:1});
+  waves.forEach(w=>{w.r+=dt*620;w.a-=dt*.55});waves=waves.filter(w=>w.a>0);
+
+  // incursion
+  incs.forEach(n=>{if(n.done)return;let near=false;fields.forEach(f=>{if(Math.hypot(f.x-n.x,f.y-n.y)<100)near=true});n.seal=near?n.seal+dt:Math.max(0,n.seal-dt*.8);
+    if(n.seal>=1.2){n.done=true;rings.push({x:n.x,y:n.y,r:70,v:-110,c:'#2fd4c2',a:1});spark(n.x,n.y,'#2fd4c2',40,140);log(`Đã niêm phong incursion giữa ${n.a.name} và ${n.b.name}.`,'ok');return}
+    if(!near&&DUR-(T-n.t0)<=0){n.done=true;const nm=[n.a.name,n.b.name];kill(n.a,n.x,n.y);kill(n.b,n.x,n.y);flash=1;shake=14;rings.push({x:n.x,y:n.y,r:10,v:520,c:'#fff',a:1},{x:n.x,y:n.y,r:4,v:300,c:'#ff4d5e',a:1});log(`${nm.join(' và ')} đã sụp đổ.`,'alert')}
+    else if(near)n.t0+=dt});
+  incs=incs.filter(n=>!n.done);
+
+  lines.forEach(l=>{strokeLine(l);if(l.st==='dying'){const pr=l.r;l.r+=dt*(260+l.r*1.5);l.pts.forEach(p=>{const q=Math.hypot(p[0]-l.ox,p[1]-l.oy);if(q>=pr&&q<l.r&&Math.random()<.5)spark(p[0],p[1],l.color,1,90)})}});
+  lines=lines.filter(l=>!(l.st==='dying'&&l.r>l.maxR));
+
+  // nét đang vẽ
+  const live=Object.values(hands).filter(h=>h.pinch&&h.raw).map(h=>h.raw);if(mouse&&mouse.raw)live.push(mouse.raw);
+  live.forEach(r=>{if(r.length<2)return;cx.strokeStyle='#ffe9a8';for(let pass=0;pass<2;pass++){cx.lineWidth=pass?3:14;cx.globalAlpha=pass?1:.2;cx.beginPath();cx.moveTo(r[0][0],r[0][1]);for(let i=1;i<r.length-1;i++){const mx=(r[i][0]+r[i+1][0])/2,my=(r[i][1]+r[i+1][1])/2;cx.quadraticCurveTo(r[i][0],r[i][1],mx,my)}cx.lineTo(r[r.length-1][0],r[r.length-1][1]);cx.stroke()}
+    const e=r[r.length-1],g=cx.createRadialGradient(e[0],e[1],0,e[0],e[1],22);g.addColorStop(0,'#fff');g.addColorStop(.3,'#ffc53d');g.addColorStop(1,'rgba(255,197,61,0)');cx.globalAlpha=1;cx.fillStyle=g;cx.beginPath();cx.arc(e[0],e[1],22,0,7);cx.fill()});
+
+  // bàn tay: khung xương mờ và vòng phép
+  Object.values(hands).forEach(h=>{const P=h.P;cx.strokeStyle='#bfe9ff';cx.lineWidth=1.2;cx.globalAlpha=.28;[[0,1,2,3,4],[0,5,6,7,8],[9,10,11,12],[13,14,15,16],[0,17,18,19,20],[5,9,13,17]].forEach(c=>{cx.beginPath();c.forEach((i,k)=>k?cx.lineTo(P[i][0],P[i][1]):cx.moveTo(P[i][0],P[i][1]));cx.stroke()});
+    cx.fillStyle='#fff';[4,8,12,16,20].forEach(i=>{cx.globalAlpha=.7;cx.beginPath();cx.arc(P[i][0],P[i][1],2.4,0,7);cx.fill()});
+    if(h.open>.05){h.spin+=dt*(1.2+h.open);const r=Math.max(60,h.size*1.25)*(.5+.5*h.open);circle(h.palm[0],h.palm[1],r,h.open,h.spin,'#7ff5e6');if(Math.random()<.5)spark(h.palm[0]+(Math.random()-.5)*r*2,h.palm[1]+(Math.random()-.5)*r*2,'#7ff5e6',1,30)}});
+  if(mouse&&mouse.magic){mouse.spin=(mouse.spin||0)+dt*2;circle(mouse.x,mouse.y,70,1,mouse.spin,'#7ff5e6')}
+
+  // lõi incursion
+  incs.forEach(n=>{const k=Math.min(1,(T-n.t0)/DUR),r=14+k*46+Math.sin(T*(8+k*22))*3,og=cx.createRadialGradient(n.x,n.y,0,n.x,n.y,r);og.addColorStop(0,'#fff');og.addColorStop(.3,'#ff4d5e');og.addColorStop(1,'rgba(255,77,94,0)');cx.globalAlpha=1;cx.fillStyle=og;cx.beginPath();cx.arc(n.x,n.y,r,0,7);cx.fill();
+    if(!calm){cx.strokeStyle='#ffd0d4';cx.lineWidth=1.2;cx.globalAlpha=.7;for(let j=0;j<3;j++){const a=Math.random()*6.28,L=r*(1+Math.random());cx.beginPath();cx.moveTo(n.x,n.y);cx.lineTo(n.x+Math.cos(a)*L*.5+(Math.random()-.5)*14,n.y+Math.sin(a)*L*.5+(Math.random()-.5)*14);cx.lineTo(n.x+Math.cos(a)*L,n.y+Math.sin(a)*L);cx.stroke()}}
+    if(n.seal>0){cx.strokeStyle='#2fd4c2';cx.lineWidth=5;cx.globalAlpha=1;cx.beginPath();cx.arc(n.x,n.y,r+14,-1.57,-1.57+6.283*Math.min(1,n.seal/1.2));cx.stroke()}
+    shake=Math.max(shake,k*k*3)});
+  rings.forEach(o=>{o.r+=o.v*dt;o.a-=dt*(o.v<0?2.2:.9);if(o.r<2)o.a=0;cx.globalAlpha=Math.max(0,o.a);cx.strokeStyle=o.c;cx.lineWidth=2.5;cx.beginPath();cx.arc(o.x,o.y,Math.max(1,o.r),0,7);cx.stroke()});rings=rings.filter(o=>o.a>0);
+  parts.forEach(p=>{p.x+=p.vx*dt;p.y+=p.vy*dt;p.vx*=.97;p.vy*=.97;p.a-=dt*1.1;cx.globalAlpha=Math.max(0,p.a);cx.fillStyle=p.c;cx.beginPath();cx.arc(p.x,p.y,1.7,0,7);cx.fill()});parts=parts.filter(p=>p.a>0);
+
+  cx.globalCompositeOperation='source-over';cx.font='600 12px "Be Vietnam Pro",system-ui,sans-serif';cx.textAlign='left';
+  lines.forEach(l=>{if(l.st==='dying')return;const p=l.out[Math.min(6,l.out.length-1)],w=cx.measureText(l.name).width,x=Math.max(8,Math.min(W-w-12,p[0]+8)),y=Math.max(70,Math.min(H-40,p[1]-12));cx.globalAlpha=.65;cx.fillStyle='#070616';cx.fillRect(x-5,y-13,w+10,18);cx.globalAlpha=1;cx.fillStyle=l.color;cx.fillText(l.name,x,y)});
+  cx.textAlign='center';incs.forEach(n=>{const left=Math.max(0,DUR-(T-n.t0));cx.font='900 28px "Big Shoulders Display",Impact,sans-serif';cx.globalAlpha=1;cx.fillStyle='#fff';cx.fillText(Math.ceil(left),n.x,n.y-Math.min(80,30+(1-left/DUR)*50))});
+  if(flash>0){cx.globalAlpha=Math.min(1,flash)*(calm?.2:.5);cx.fillStyle='#fff';cx.fillRect(-20,-20,W+40,H+40);flash-=dt*2.2}
+  cx.globalAlpha=1;
+}
+
+/* ---------- chuột / ngón tay (không cần camera) ---------- */
+cv.addEventListener('pointerdown',e=>{mouse={x:e.clientX,y:e.clientY,raw:[[e.clientX,e.clientY]],magic:false,t:T,moved:0};try{cv.setPointerCapture(e.pointerId)}catch(_){}});
+cv.addEventListener('pointermove',e=>{if(!mouse)return;const d=Math.hypot(e.clientX-mouse.x,e.clientY-mouse.y);mouse.x=e.clientX;mouse.y=e.clientY;if(mouse.magic)return;mouse.moved+=d;const lp=mouse.raw[mouse.raw.length-1];if(Math.hypot(lp[0]-mouse.x,lp[1]-mouse.y)>4)mouse.raw.push([mouse.x,mouse.y])});
+const pup=e=>{if(!mouse)return;const m=mouse;mouse=null;if(m.magic){if(e.type==='pointerup')wave(m.x,m.y);return}if(m.moved>40)addLine(m.raw)};
+cv.addEventListener('pointerup',pup);cv.addEventListener('pointercancel',pup);
+setInterval(()=>{if(mouse&&!mouse.magic&&mouse.moved<12&&T-mouse.t>.45){mouse.magic=true;mouse.raw=null}},100);
+$('reset').onclick=reset;
+
+/* ---------- khởi động ---------- */
+async function startCam(){
+  const err=$('err'),btn=$('start');err.textContent='';
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){err.textContent='Trình duyệt này không cho trang dùng camera. Hãy mở tệp bằng Chrome hoặc Edge trên máy tính.';return}
+  btn.disabled=true;btn.textContent='Đang xin quyền camera…';
+  try{const st=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:1280},height:{ideal:720}},audio:false});vid.srcObject=st;await vid.play();camOn=true}
+  catch(e){btn.disabled=false;btn.textContent='Bật camera và bắt đầu';err.textContent=e&&e.name==='NotAllowedError'?'Camera bị từ chối. Hãy cho phép camera trong thanh địa chỉ rồi bấm lại.':'Không mở được camera. Kiểm tra xem máy có camera và không ứng dụng nào khác đang dùng nó.';return}
+  btn.textContent='Đang tải bộ nhận diện bàn tay…';
+  try{
+    const V='https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14',mp=await import(V+'/vision_bundle.mjs'),fs=await mp.FilesetResolver.forVisionTasks(V+'/wasm');
+    const opt=d=>({baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task',delegate:d},runningMode:'VIDEO',numHands:2,minHandDetectionConfidence:.6,minTrackingConfidence:.6});
+    try{landmarker=await mp.HandLandmarker.createFromOptions(fs,opt('GPU'))}catch(_){landmarker=await mp.HandLandmarker.createFromOptions(fs,opt('CPU'))}
+    $('intro').hidden=true;log('Giơ bàn tay lên trước camera. Chụm ngón cái và ngón trỏ để vẽ.');
+  }catch(e){$('intro').hidden=true;log('Không tải được bộ nhận diện bàn tay (cần mạng). Bạn vẫn vẽ được bằng chuột hoặc ngón tay.','alert')}
+}
+$('start').onclick=startCam;
+$('nocam').onclick=()=>{$('intro').hidden=true;log('Kéo để vẽ. Nhấn giữ yên nửa giây để mở vòng phép, thả ra để phóng sóng nhiễu.')};
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
